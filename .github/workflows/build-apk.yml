@@ -1,0 +1,53 @@
+name: Compilar PocketTux
+
+on:
+  push:
+    paths: ['*.zip', '.github/workflows/*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descomprimir el proyecto
+        run: |
+          zip=$(ls -t PocketTux*.zip | head -n1)
+          unzip -q -o "$zip" -d build_src
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Descargar proot y herramientas
+        working-directory: build_src/PocketTux
+        run: python3 tools/fetch-termux.py
+
+      - name: Incluir Ubuntu Base ARM64
+        working-directory: build_src/PocketTux
+        run: python3 tools/fetch-rootfs.py
+
+      - name: Compilar APK
+        working-directory: build_src/PocketTux
+        run: gradle --no-daemon assembleDebug
+
+      - name: Revisar tamano (minimo 14 MB)
+        run: |
+          size=$(stat -c %s build_src/PocketTux/app/build/outputs/apk/debug/app-debug.apk)
+          echo "APK: $((size / 1000000)) MB" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$size" -ge 14680064
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketTux-APK
+          path: build_src/PocketTux/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
